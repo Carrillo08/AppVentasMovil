@@ -1,0 +1,47 @@
+package com.example.appmensajewhats.ui.theme
+
+import androidx.compose.ui.graphics.Color
+
+// MODO CLARO
+val claroPrimary = Color(0xFF37693C)
+val claroOnPrimary = Color(0xFFFFFFFF)
+//Background
+val claroPrimaryContainer = Color(0xFFB9F0B8)
+val claroOnPrimaryContainer = Color(0xFF1F5027)
+val claroSecondary = Color(0xFF456731)
+val claroOnSecondary = Color(0xFFFFFFFF)
+val claroSecondaryContainer = Color(0xFFC6EEAA)
+val claroOnSecondaryContainer = Color(0xFF2E4F1B)
+val claroTertiary = Color(0xFF2B638B)
+val claroOnTertiary = Color(0xFFFFFFFF)
+val claroTertiaryContainer = Color(0xFFCCE5FF)
+val claroOnTertiaryContainer = Color(0xFF064B72)
+val claroError = Color(0xFFBA1A1A)
+val claroOnError = Color(0xFFFFFFFF)
+val claroErrorContainer = Color(0xFFFFDAD6)
+val claroOnErrorContainer = Color(0xFF93000A)
+val claroBackground = Color(0xFFF7FBF2)
+val claroOnBackground = Color(0xFF181D18)
+val claroSurface = Color(0xFFF7FBF2)
+val claroOnSurface = Color(0xFF181D18)
+val claroSurfaceVariant = Color(0xFFDEE5D9)
+val claroOnSurfaceVariant = Color(0xFF424940)
+val claroOutline = Color(0xFF72796F)
+val claroOutlineVariant = Color(0xFFC2C9BD)
+val claroScrim = Color(0xFF000000)
+val claroInverseSurface = Color(0xFF2D322C)
+val claroInverseOnSurface = Color(0xFFEEF2EA)
+val claroInversePrimary = Color(0xFF9DD49D)
+val claroSurfaceDim = Color(0xFFD7DBD3)
+val claroSurfaceBright = Color(0xFFF7FBF2)
+val claroSurfaceContainerLowest = Color(0xFFFFFFFF)
+val claroSurfaceContainerLow = Color(0xFFF1F5ED)
+val claroSurfaceContainer = Color(0xFFEBEFE7)
+val claroSurfaceContainerHigh = Color(0xFFE5EAE1)
+val claroSurfaceContainerHighest = Color(0xFFDFE4DC)
+
+// MODO OSCURO
+val colorPrimarioOscuro = Color(0xFF66D71B)
+val colorSecundarioOscuro = Color(0xFF00B33B)
+val fondoOscuro = Color(0xFF102015)
+val contenedorPrimarioOscuro = Color(0xFF1B3B25)
