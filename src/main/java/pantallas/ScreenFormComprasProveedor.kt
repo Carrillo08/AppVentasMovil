@@ -50,7 +50,7 @@ fun ScreenFormCompraProveedor(
     proveedores: List<Proveedor>,
     productos: List<Producto>,
     // recibe proveedor, codigo, cantidad y costo; devuelve null si salio bien o un error
-    onGuardar: suspend (Int, String, Int, Double) -> String?,
+    onGuardar: suspend (String, String, Int, Double) -> String?,
     onVolver: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -166,7 +166,7 @@ fun ScreenFormCompraProveedor(
                         else -> {
                             guardando = true
                             scope.launch {
-                                val error = onGuardar(prov.id, prod.codigo, cant, costoNum)
+                                val error = onGuardar(prov.nombre, prod.codigo, cant, costoNum)
                                 guardando = false
                                 if (error == null) onVolver() else mensajeError = error
                             }

@@ -38,8 +38,7 @@ import datos.formatoFecha
 fun ScreenComprasProveedor(
     compras: List<CompraProveedor>,
     onAgregar: () -> Unit,
-    onMenuClick: () -> Unit,
-
+    onMenuClick: () -> Unit
 ) {
     Scaffold(
         topBar = {

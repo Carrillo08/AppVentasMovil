@@ -6,6 +6,5 @@ val rolesDisponibles = listOf("Cliente", "Trabajador", "Admin")
 data class Usuario(
     val nombre: String,
     val contrasena: String,
-    val rol: String = "Cliente",
-    val id: Int = 0
+    val rol: String = "Cliente"
 )

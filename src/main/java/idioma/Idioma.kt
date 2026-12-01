@@ -182,7 +182,6 @@ private val exactas = mapOf(
     "Escribe la existencia" to "Enter the stock",
     "Buscar producto" to "Search product",
     "No se encontraron productos" to "No products found",
-    "Añadir producto" to "Add product",
     // Cliente
     "Todavía no hay productos disponibles" to "There are no products available yet",
     "Detalle del producto" to "Product details",
@@ -268,8 +267,7 @@ private val exactas = mapOf(
     "Inventario completo" to "Full inventory",
     "Borrar reporte" to "Delete report",
     "Reporte" to "Report",
-    "No se encontró el reporte" to "Report not found",
-
+    "No se encontró el reporte" to "Report not found"
 )
 
 //---------- DICCIONARIO: fragmentos dentro de textos con datos ----------
