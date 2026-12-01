@@ -52,6 +52,8 @@ import idioma.Text
 import kotlin.random.Random
 import adaptable.ImagenTema
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 
 
 // Genera un código de recuperación de exactamente 6 dígitos
@@ -78,14 +80,15 @@ fun abrirWhatsApp(context: Context, numero: String, codigo: String) {
 
 @Composable
 fun ScreenLogin(
-    usuariosRegistrados: List<Usuario>,
-    onIraRegistro: () -> Unit,
-    onLoginExitoso: (String) -> Unit
+    onLogin: suspend (String, String) -> String?,   // devuelve null si salio bien, o el mensaje de error
+    onIraRegistro: () -> Unit
 ) {
     var email by remember { mutableStateOf("") }
     var pwd by remember { mutableStateOf("") }
     var mostrarPwd by remember { mutableStateOf(false) }
-    var errorLogin by remember { mutableStateOf(false) }
+    var errorLogin by remember { mutableStateOf("") }      // antes era Boolean
+    var enviando by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     // Aquí se guarda el código generado, por si después quieres verificarlo
     var codigoGenerado by remember { mutableStateOf<String?>(null) }
@@ -181,12 +184,9 @@ fun ScreenLogin(
             )
 
             //Agregamos un texto pero solo si el Login es incorrecto
-            if (errorLogin) {
+            if (errorLogin.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "Usuario o contraseña incorrectos",
-                    color = colores.error
-                )
+                Text(text = errorLogin, color = colores.error)
             }
 
             Spacer(modifier = Modifier.height(20.dp))
@@ -195,17 +195,15 @@ fun ScreenLogin(
             val context = LocalContext.current
             Button(
                 onClick = {
-                    val usuarioValido = usuariosRegistrados.find {
-                        it.nombre.equals(email.trim(), ignoreCase = true) && it.contrasena == pwd
-                    }
-                    if (usuarioValido != null) {
-                        onLoginExitoso(usuarioValido.nombre)   // el nombre tal como está guardado
-                        Toast.makeText(context, "Bienvenido ", Toast.LENGTH_SHORT).show()
-                    } else {
-                        errorLogin = true
-                        Toast.makeText(context, "Credenciales Incorrectas ", Toast.LENGTH_SHORT).show()
+                    enviando = true
+                    errorLogin = ""
+                    scope.launch {
+                        val error = onLogin(email.trim(), pwd)
+                        enviando = false
+                        if (error != null) errorLogin = error
                     }
                 },
+                enabled = !enviando,
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = colores.primary,
@@ -215,7 +213,7 @@ fun ScreenLogin(
                     .fillMaxWidth()
                     .height(50.dp)
             ) {
-                Text(text = "Ingresar", fontSize = 16.sp)
+                Text(text = if (enviando) "Procesando..." else "Ingresar", fontSize = 16.sp)
             }
 
             Spacer(modifier = Modifier.height(8.dp))

@@ -1,9 +1,11 @@
 package navegacion
 
 import android.content.Context
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -15,17 +17,32 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import datos.AppDatabase
 import datos.CarritoItem
+import datos.CompraProveedor
+import datos.Producto
+import datos.Proveedor
+import datos.Reporte
 import datos.Usuario
-import datos.generarReporte
-import datos.realizarCompra
-import ventas.ScreenRealizarVenta
-import datos.registrarCompraProveedor
 import enviar_mensaje.LoginRegistro
 import idioma.LocalCambiarIdioma
 import idioma.LocalIdioma
 import kotlinx.coroutines.launch
+import network.ApiCliente
+import network.CompraProveedorRequest
+import network.ItemVenta
+import network.LoginRequest
+import network.RegistroRequest
+import network.ReporteRequest
+import network.Resultado
+import network.UsuarioRequest
+import network.VentaRequest
+import network.aCompra
+import network.aDto
+import network.aProducto
+import network.aProveedor
+import network.aReporte
+import network.aUsuario
+import network.llamar
 import pantallas.AdminDrawer
 import pantallas.ScreenComprasProveedor
 import pantallas.ScreenDetalleProducto
@@ -44,37 +61,32 @@ import pantallas.ScreenReportes
 import pantallas.ScreenUsuarios
 import pantallas.SoloAdmin
 import pantallas.TrabajadorDrawer
+import retrofit2.Response
 import ventas.ScreenCarrito
 import ventas.ScreenCatalogo
 import ventas.ScreenCompra
 import ventas.ScreenDetalle
+import ventas.ScreenRealizarVenta
 
 @Composable
 fun configNavegacion() {
     val navControlador = rememberNavController()
-
-    // El admin ya existe desde el inicio: usuario Admin, contraseña 123
-    val listaUsuarios = remember {
-        mutableStateListOf(Usuario(nombre = "Admin", contrasena = "123", rol = "Admin"))
-    }
-
-    // Base de datos local (Room)
     val context = LocalContext.current
-    val db = remember { AppDatabase.obtener(context) }
-    val dao = remember { db.productoDao() }
-    val proveedorDao = remember { db.proveedorDao() }
-    val compraProveedorDao = remember { db.compraProveedorDao() }
-    val reporteDao = remember { db.reporteDao() }
     val scope = rememberCoroutineScope()
-    val listaProductos by dao.obtenerTodos().collectAsState(initial = emptyList())
-    val listaProveedores by proveedorDao.obtenerTodos().collectAsState(initial = emptyList())
-    val listaCompras by compraProveedorDao.obtenerTodas().collectAsState(initial = emptyList())
-    val listaReportes by reporteDao.obtenerTodos().collectAsState(initial = emptyList())
 
+    //---------- DATOS QUE VIENEN DE LA API ----------
+    var listaProductos by remember { mutableStateOf<List<Producto>>(emptyList()) }
+    var listaProveedores by remember { mutableStateOf<List<Proveedor>>(emptyList()) }
+    var listaUsuarios by remember { mutableStateOf<List<Usuario>>(emptyList()) }
+    var listaCompras by remember { mutableStateOf<List<CompraProveedor>>(emptyList()) }
+    var listaReportes by remember { mutableStateOf<List<Reporte>>(emptyList()) }
+
+    //---------- DATOS DE LA SESION ----------
     val carrito = remember { mutableStateListOf<CarritoItem>() }
     val favoritos = remember { mutableStateListOf<String>() }
     var compraDirecta by remember { mutableStateOf<CarritoItem?>(null) }
     var usuarioActual by rememberSaveable { mutableStateOf("") }
+    var rolActual by rememberSaveable { mutableStateOf("") }
 
     // Idioma: se guarda en el telefono para que no se pierda al cerrar la app
     val preferencias = remember { context.getSharedPreferences("config", Context.MODE_PRIVATE) }
@@ -84,17 +96,121 @@ fun configNavegacion() {
         preferencias.edit().putString("idioma", codigo).apply()
     }
 
-    // Rol del usuario con sesion iniciada
-    val rolActual = listaUsuarios.find { it.nombre == usuarioActual }?.rol ?: ""
-
-    // Cierra la sesion: limpia el estado del usuario y regresa al login
+    // Cierra la sesion: avisa al servidor, borra el token y los datos, y regresa al login
     val cerrarSesion = {
+        scope.launch {
+            llamar { ApiCliente.api.logout() }
+            ApiCliente.token = null
+        }
         carrito.clear()
         favoritos.clear()
         compraDirecta = null
         usuarioActual = ""
+        rolActual = ""
+        listaProductos = emptyList()
+        listaProveedores = emptyList()
+        listaUsuarios = emptyList()
+        listaCompras = emptyList()
+        listaReportes = emptyList()
         navControlador.navigate("Login") {
             popUpTo(navControlador.graph.id) { inclusive = true }
+        }
+    }
+
+    // Muestra el error; si la sesion ya no es valida (vencio o se reinicio la app), vuelve al login
+    fun avisarError(mensaje: String) {
+        Toast.makeText(context, mensaje, Toast.LENGTH_LONG).show()
+        if (mensaje.startsWith("Sesión")) cerrarSesion()
+    }
+
+    //---------- CARGAR LISTAS ----------
+    fun cargarProductos() {
+        scope.launch {
+            when (val r = llamar { ApiCliente.api.productos() }) {
+                is Resultado.Exito -> listaProductos = r.datos.map { it.aProducto() }
+                is Resultado.Error -> avisarError(r.mensaje)
+            }
+        }
+    }
+
+    fun cargarProveedores() {
+        scope.launch {
+            when (val r = llamar { ApiCliente.api.proveedores() }) {
+                is Resultado.Exito -> listaProveedores = r.datos.map { it.aProveedor() }
+                is Resultado.Error -> avisarError(r.mensaje)
+            }
+        }
+    }
+
+    fun cargarUsuarios() {
+        scope.launch {
+            when (val r = llamar { ApiCliente.api.usuarios() }) {
+                is Resultado.Exito -> listaUsuarios = r.datos.map { it.aUsuario() }
+                is Resultado.Error -> avisarError(r.mensaje)
+            }
+        }
+    }
+
+    fun cargarCompras() {
+        scope.launch {
+            when (val r = llamar { ApiCliente.api.compras() }) {
+                is Resultado.Exito -> listaCompras = r.datos.map { it.aCompra() }
+                is Resultado.Error -> avisarError(r.mensaje)
+            }
+        }
+    }
+
+    fun cargarReportes() {
+        scope.launch {
+            when (val r = llamar { ApiCliente.api.reportes() }) {
+                is Resultado.Exito -> listaReportes = r.datos.map { it.aReporte() }
+                is Resultado.Error -> avisarError(r.mensaje)
+            }
+        }
+    }
+
+    // Despues de iniciar sesion: todos cargan productos; el admin ademas lo demas
+    fun cargarTodo(rol: String) {
+        cargarProductos()
+        if (rol == "Admin") {
+            cargarProveedores()
+            cargarUsuarios()
+            cargarCompras()
+            cargarReportes()
+        }
+    }
+
+    // Ejecuta una peticion; si sale bien recarga lo necesario y sigue; si no, avisa el error
+    fun <T> accion(
+        peticion: suspend () -> Response<T>,
+        recargar: () -> Unit = {},
+        alExito: () -> Unit = {}
+    ) {
+        scope.launch {
+            when (val r = llamar(peticion)) {
+                is Resultado.Exito -> {
+                    recargar()
+                    alExito()
+                }
+                is Resultado.Error -> avisarError(r.mensaje)
+            }
+        }
+    }
+
+    // Login contra la API. Devuelve null si salio bien o el mensaje de error.
+    val iniciarSesion: suspend (String, String) -> String? = { nombre, contrasena ->
+        when (val r = llamar { ApiCliente.api.login(LoginRequest(nombre, contrasena)) }) {
+            is Resultado.Exito -> {
+                ApiCliente.token = r.datos.token          // se envia solo en las siguientes peticiones
+                usuarioActual = r.datos.usuario.nombre
+                rolActual = r.datos.usuario.rol
+                cargarTodo(rolActual)
+                navControlador.navigate("Bienvenido/${Uri.encode(r.datos.usuario.nombre)}") {
+                    popUpTo("Login") { inclusive = true }
+                }
+                null
+            }
+            is Resultado.Error -> r.mensaje
         }
     }
 
@@ -105,7 +221,10 @@ fun configNavegacion() {
     }
 
     // Navegacion de los menus laterales (admin y trabajador)
-    val irA: (String) -> Unit = { ruta ->
+    val irA: (String) -> Unit = { rutaPedida ->
+        // El trabajador tiene su propio inventario (solo consulta): si le llega "Inventario", lo manda ahi
+        val ruta = if (rutaPedida == "Inventario" && rolActual == "Trabajador") "InventarioTrabajador" else rutaPedida
+
         if (ruta == "Inicio") {
             navControlador.popBackStack("Bienvenido/{usuario}", false)
         } else {
@@ -125,82 +244,74 @@ fun configNavegacion() {
             //---------- LOGIN Y REGISTRO ----------
             composable("Login") {
                 ScreenLogin(
-                    usuariosRegistrados = listaUsuarios,
-                    onIraRegistro = { navControlador.navigate("Registro") },
-                    onLoginExitoso = { nombre ->
-                        usuarioActual = nombre
-                        navControlador.navigate("Bienvenido/$nombre") {
-                            popUpTo("Login") { inclusive = true }
-                        }
-                    }
+                    onLogin = iniciarSesion,
+                    onIraRegistro = { navControlador.navigate("Registro") }
                 )
             }
 
             composable("Registro") {
                 LoginRegistro(onUsuarioRegistrado = { nuevo ->
-                    if (listaUsuarios.none { it.nombre.equals(nuevo.nombre, ignoreCase = true) }) {
-                        listaUsuarios.add(nuevo)
+                    scope.launch {
+                        when (val r = llamar {
+                            ApiCliente.api.registro(RegistroRequest(nuevo.nombre, nuevo.contrasena))
+                        }) {
+                            is Resultado.Exito -> {
+                                Toast.makeText(context, "Cuenta creada. Ya puedes iniciar sesión", Toast.LENGTH_LONG).show()
+                                navControlador.popBackStack()
+                            }
+                            is Resultado.Error ->
+                                Toast.makeText(context, r.mensaje, Toast.LENGTH_LONG).show()
+                        }
                     }
-                    navControlador.popBackStack()
                 })
             }
 
             // Pantalla de entrada segun el rol: Admin, Trabajador o Cliente
             composable("Bienvenido/{usuario}") { backStackEntry ->
-
                 val nombre = backStackEntry.arguments?.getString("usuario") ?: ""
-                val rolUsuario = listaUsuarios.find { it.nombre == nombre }?.rol ?: "Cliente"
 
-                    when (rolUsuario) {
-
-                        "Admin" -> {
-                            AdminDrawer(
+                when (rolActual) {
+                    "Admin" -> {
+                        AdminDrawer(
+                            nombre = nombre,
+                            rutaActual = "Inicio",
+                            onNavegar = irA,
+                            onCerrarSesion = cerrarSesion
+                        ) { abrirMenu ->
+                            ScreenInicioAdmin(
                                 nombre = nombre,
-                                rutaActual = "Inicio",
-                                onNavegar = irA,
-                                onCerrarSesion = cerrarSesion
-                            ) { abrirMenu ->
-
-                                ScreenInicioAdmin(
-                                    nombre = nombre,
-                                    totalProductos = listaProductos.size,
-                                    totalProveedores = listaProveedores.size,
-                                    totalUsuarios = listaUsuarios.size,
-                                    onMenuClick = abrirMenu
-                                )
-                            }
-                        }
-
-                        "Trabajador" -> {
-                            TrabajadorDrawer(
-                                nombre = nombre,
-                                rutaActual = "Inicio",
-                                onNavegar = irA,
-                                onCerrarSesion = cerrarSesion
-                            ) { abrirMenu ->
-
-                                ScreenInicioTrabajador(
-                                    nombre = nombre,
-                                    totalProductos = listaProductos.size,
-                                    onMenuClick = abrirMenu
-                                )
-                            }
-                        }
-
-                        else -> {
-                            ScreenCatalogo(
-                                productos = listaProductos,
-                                usuario = nombre,
-                                onProductoClick = { codigo ->
-                                    navControlador.navigate("Detalle/$codigo")
-                                },
-                                onCarritoClick = {
-                                    navControlador.navigate("Carrito")
-                                },
-                                onCerrarSesion = cerrarSesion
+                                totalProductos = listaProductos.size,
+                                totalProveedores = listaProveedores.size,
+                                totalUsuarios = listaUsuarios.size,
+                                onMenuClick = abrirMenu
                             )
                         }
                     }
+                    "Trabajador" -> {
+                        TrabajadorDrawer(
+                            nombre = nombre,
+                            rutaActual = "Inicio",
+                            onNavegar = irA,
+                            onCerrarSesion = cerrarSesion
+                        ) { abrirMenu ->
+                            ScreenInicioTrabajador(
+                                nombre = nombre,
+                                totalProductos = listaProductos.size,
+                                onMenuClick = abrirMenu
+                            )
+                        }
+                    }
+                    "" -> Unit   // sin sesion (se esta cerrando): no muestra nada
+                    else -> {
+                        ScreenCatalogo(
+                            productos = listaProductos,
+                            usuario = nombre,
+                            onProductoClick = { codigo -> navControlador.navigate("Detalle/$codigo") },
+                            onCarritoClick = { navControlador.navigate("Carrito") },
+                            onCerrarSesion = cerrarSesion
+                        )
+                    }
+                }
             }
 
             //---------- SECCIONES SOLO DEL ADMIN (con menu lateral) ----------
@@ -216,7 +327,12 @@ fun configNavegacion() {
                             listaProductos = listaProductos,
                             onAgregar = { navControlador.navigate("NuevoProducto") },
                             onEditar = { codigo -> navControlador.navigate("EditarProducto/$codigo") },
-                            onEliminar = { producto -> scope.launch { dao.eliminar(producto) } },
+                            onEliminar = { producto ->
+                                accion(
+                                    { ApiCliente.api.eliminarProducto(producto.codigo) },
+                                    recargar = { cargarProductos() }
+                                )
+                            },
                             onProductoClick = { codigo -> navControlador.navigate("DetalleProducto/$codigo") },
                             onMenuClick = abrirMenu,
                             usuario = usuarioActual
@@ -237,7 +353,12 @@ fun configNavegacion() {
                             proveedores = listaProveedores,
                             onAgregar = { navControlador.navigate("NuevoProveedor") },
                             onEditar = { id -> navControlador.navigate("EditarProveedor/$id") },
-                            onEliminar = { proveedor -> scope.launch { proveedorDao.eliminar(proveedor) } },
+                            onEliminar = { proveedor ->
+                                accion(
+                                    { ApiCliente.api.eliminarProveedor(proveedor.id) },
+                                    recargar = { cargarProveedores() }
+                                )
+                            },
                             onMenuClick = abrirMenu,
                             usuario = usuarioActual
                         )
@@ -258,7 +379,12 @@ fun configNavegacion() {
                             usuarioActual = usuarioActual,
                             onAgregar = { navControlador.navigate("NuevoUsuario") },
                             onEditar = { indice -> navControlador.navigate("EditarUsuario/$indice") },
-                            onEliminar = { usuario -> listaUsuarios.remove(usuario) },
+                            onEliminar = { usuario ->
+                                accion(
+                                    { ApiCliente.api.eliminarUsuario(usuario.id) },
+                                    recargar = { cargarUsuarios() }
+                                )
+                            },
                             onMenuClick = abrirMenu
                         )
                     }
@@ -293,10 +419,18 @@ fun configNavegacion() {
                         ScreenReportes(
                             reportes = listaReportes,
                             onGenerar = { tipo ->
-                                scope.launch { reporteDao.insertar(generarReporte(db, tipo)) }
+                                accion(
+                                    { ApiCliente.api.generarReporte(ReporteRequest(tipo)) },
+                                    recargar = { cargarReportes() }
+                                )
                             },
                             onAbrir = { id -> navControlador.navigate("DetalleReporte/$id") },
-                            onEliminar = { reporte -> scope.launch { reporteDao.eliminar(reporte) } },
+                            onEliminar = { reporte ->
+                                accion(
+                                    { ApiCliente.api.eliminarReporte(reporte.id) },
+                                    recargar = { cargarReportes() }
+                                )
+                            },
                             onMenuClick = abrirMenu
                         )
                     }
@@ -305,23 +439,19 @@ fun configNavegacion() {
 
             //---------- SECCION DEL TRABAJADOR ----------
             composable("InventarioTrabajador") {
-
-                    TrabajadorDrawer(
-                        nombre = usuarioActual,
-                        rutaActual = "InventarioTrabajador",
-                        onNavegar = irA,
-                        onCerrarSesion = cerrarSesion
-                    ) { abrirMenu ->
-
-                        ScreenInventarioConsulta(
-                            productos = listaProductos,
-                            onProductoClick = { codigo ->
-                                navControlador.navigate("DetalleProducto/$codigo")
-                            },
-                            onMenuClick = abrirMenu
-                        )
-                    }
-
+                LaunchedEffect(Unit) { cargarProductos() }
+                TrabajadorDrawer(
+                    nombre = usuarioActual,
+                    rutaActual = "InventarioTrabajador",
+                    onNavegar = irA,
+                    onCerrarSesion = cerrarSesion
+                ) { abrirMenu ->
+                    ScreenInventarioConsulta(
+                        productos = listaProductos,
+                        onProductoClick = { codigo -> navControlador.navigate("DetalleProducto/$codigo") },
+                        onMenuClick = abrirMenu
+                    )
+                }
             }
 
             //---------- USUARIOS (formularios, solo admin) ----------
@@ -333,8 +463,11 @@ fun configNavegacion() {
                         usuarios = listaUsuarios,
                         esUsuarioActual = false,
                         onGuardar = { nuevo ->
-                            listaUsuarios.add(nuevo)
-                            navControlador.popBackStack()
+                            accion(
+                                { ApiCliente.api.crearUsuario(UsuarioRequest(nuevo.nombre, nuevo.contrasena, nuevo.rol)) },
+                                recargar = { cargarUsuarios() },
+                                alExito = { navControlador.popBackStack() }
+                            )
                         },
                         onVolver = { navControlador.popBackStack() }
                     )
@@ -351,8 +484,23 @@ fun configNavegacion() {
                         usuarios = listaUsuarios,
                         esUsuarioActual = usuario?.nombre == usuarioActual,
                         onGuardar = { actualizado ->
-                            if (indice != null) listaUsuarios[indice] = actualizado
-                            navControlador.popBackStack()
+                            if (usuario != null) {
+                                accion(
+                                    {
+                                        ApiCliente.api.editarUsuario(
+                                            usuario.id,
+                                            // contrasena en null = no cambiarla
+                                            UsuarioRequest(
+                                                actualizado.nombre,
+                                                actualizado.contrasena.ifBlank { null },
+                                                actualizado.rol
+                                            )
+                                        )
+                                    },
+                                    recargar = { cargarUsuarios() },
+                                    alExito = { navControlador.popBackStack() }
+                                )
+                            }
                         },
                         onVolver = { navControlador.popBackStack() }
                     )
@@ -362,21 +510,19 @@ fun configNavegacion() {
             //---------- PRODUCTOS ----------
             // Agregar producto: lo pueden usar admin y trabajador
             composable("NuevoProducto") {
-
-                    ScreenFormProducto(
-                        esEdicion = false,
-                        producto = null,
-                        listaProductos = listaProductos,
-                        onGuardar = { producto ->
-                            scope.launch {
-                                dao.insertar(producto)
-                            }
-                            navControlador.popBackStack()
-                        },
-                        onVolver = {
-                            navControlador.popBackStack()
-                        }
-                    )
+                ScreenFormProducto(
+                    esEdicion = false,
+                    producto = null,
+                    listaProductos = listaProductos,
+                    onGuardar = { producto ->
+                        accion(
+                            { ApiCliente.api.crearProducto(producto.aDto()) },
+                            recargar = { cargarProductos() },
+                            alExito = { navControlador.popBackStack() }
+                        )
+                    },
+                    onVolver = { navControlador.popBackStack() }
+                )
             }
 
             // Editar producto (cambiar precio, etc.): solo admin
@@ -388,8 +534,11 @@ fun configNavegacion() {
                         producto = listaProductos.find { it.codigo == codigo },
                         listaProductos = listaProductos,
                         onGuardar = { producto ->
-                            scope.launch { dao.actualizar(producto) }
-                            navControlador.popBackStack()
+                            accion(
+                                { ApiCliente.api.editarProducto(producto.codigo, producto.aDto()) },
+                                recargar = { cargarProductos() },
+                                alExito = { navControlador.popBackStack() }
+                            )
                         },
                         onVolver = { navControlador.popBackStack() }
                     )
@@ -412,8 +561,11 @@ fun configNavegacion() {
                         esEdicion = false,
                         proveedor = null,
                         onGuardar = { proveedor ->
-                            scope.launch { proveedorDao.insertar(proveedor) }
-                            navControlador.popBackStack()
+                            accion(
+                                { ApiCliente.api.crearProveedor(proveedor.aDto()) },
+                                recargar = { cargarProveedores() },
+                                alExito = { navControlador.popBackStack() }
+                            )
                         },
                         onVolver = { navControlador.popBackStack() }
                     )
@@ -427,8 +579,11 @@ fun configNavegacion() {
                         esEdicion = true,
                         proveedor = listaProveedores.find { it.id == id },
                         onGuardar = { proveedor ->
-                            scope.launch { proveedorDao.actualizar(proveedor) }
-                            navControlador.popBackStack()
+                            accion(
+                                { ApiCliente.api.editarProveedor(proveedor.id, proveedor.aDto()) },
+                                recargar = { cargarProveedores() },
+                                alExito = { navControlador.popBackStack() }
+                            )
                         },
                         onVolver = { navControlador.popBackStack() }
                     )
@@ -441,8 +596,19 @@ fun configNavegacion() {
                     ScreenFormCompraProveedor(
                         proveedores = listaProveedores,
                         productos = listaProductos,
-                        onGuardar = { proveedor, codigo, cantidad, costo ->
-                            registrarCompraProveedor(db, proveedor, codigo, cantidad, costo)
+                        onGuardar = { proveedorId, codigo, cantidad, costo ->
+                            when (val r = llamar {
+                                ApiCliente.api.registrarCompra(
+                                    CompraProveedorRequest(proveedorId, codigo, cantidad, costo)
+                                )
+                            }) {
+                                is Resultado.Exito -> {
+                                    cargarCompras()
+                                    cargarProductos()   // la existencia subio
+                                    null
+                                }
+                                is Resultado.Error -> r.mensaje
+                            }
                         },
                         onVolver = { navControlador.popBackStack() }
                     )
@@ -452,9 +618,80 @@ fun configNavegacion() {
             composable("DetalleReporte/{id}") { backStackEntry ->
                 SoloAdmin(rol = rolActual, onSinPermiso = sinPermiso) {
                     val id = backStackEntry.arguments?.getString("id")?.toIntOrNull()
+
+                    // La lista no trae el contenido: se muestra "Cargando..." y se pide el reporte completo
+                    var reporte by remember(id) {
+                        mutableStateOf(listaReportes.find { it.id == id }?.copy(contenido = "Cargando..."))
+                    }
+                    LaunchedEffect(id) {
+                        if (id != null) {
+                            when (val r = llamar { ApiCliente.api.reporte(id) }) {
+                                is Resultado.Exito -> reporte = r.datos.aReporte()
+                                is Resultado.Error -> avisarError(r.mensaje)
+                            }
+                        }
+                    }
+
                     ScreenDetalleReporte(
-                        reporte = listaReportes.find { it.id == id },
+                        reporte = reporte,
                         onVolver = { navControlador.popBackStack() }
+                    )
+                }
+            }
+
+
+//---------- REALIZAR VENTA DEL TRABAJADOR ----------
+            composable("RealizarVenta") {
+
+                LaunchedEffect(Unit) {
+                    cargarProductos()
+                }
+
+                TrabajadorDrawer(
+                    nombre = usuarioActual,
+                    rutaActual = "RealizarVenta",
+                    onNavegar = irA,
+                    onCerrarSesion = cerrarSesion
+                ) { abrirMenu ->
+
+                    ScreenRealizarVenta(
+                        productos = listaProductos,
+                        usuario = usuarioActual,
+                        onRealizarVenta = { items, metodo ->
+                            val pedido = VentaRequest(
+                                items = items.map {
+                                    ItemVenta(
+                                        it.codigo,
+                                        it.cantidad
+                                    )
+                                },
+                                metodoPago = metodo
+                            )
+                            when (
+                                val r = llamar {
+                                    ApiCliente.api.comprar(pedido)
+                                }
+                            ) {
+                                is Resultado.Exito -> {
+                                    cargarProductos()
+                                    null
+                                }
+                                is Resultado.Error -> {
+                                    r.mensaje
+                                }
+                            }
+                        },
+
+                        onTerminar = {
+                            cargarProductos()
+                            navControlador.popBackStack(
+                                "Bienvenido/{usuario}",
+                                false
+                            )
+                        },
+                        onVolver = {
+                            navControlador.popBackStack()
+                        }
                     )
                 }
             }
@@ -462,25 +699,22 @@ fun configNavegacion() {
             //---------- VENTAS (admin, trabajador y cliente) ----------
             // "Realizar venta" del admin y del trabajador: el mismo catalogo del cliente
             composable("VentaAdmin") {
-
-                    ScreenCatalogo(
-                        productos = listaProductos,
-                        usuario = usuarioActual,
-                        onProductoClick = { codigo ->
-                            navControlador.navigate("Detalle/$codigo")
-                        },
-                        onCarritoClick = {
-                            navControlador.navigate("Carrito")
-                        },
-                        onCerrarSesion = cerrarSesion,
-                        onVolver = {
-                            navControlador.popBackStack()
-                        }
-                    )
+                ScreenCatalogo(
+                    productos = listaProductos,
+                    usuario = usuarioActual,
+                    onProductoClick = { codigo -> navControlador.navigate("Detalle/$codigo") },
+                    onCarritoClick = { navControlador.navigate("Carrito") },
+                    onCerrarSesion = cerrarSesion,
+                    onVolver = { navControlador.popBackStack() }
+                )
             }
 
             composable("Detalle/{codigo}") { backStackEntry ->
                 val codigo = backStackEntry.arguments?.getString("codigo") ?: ""
+
+                // Al abrir un producto se refresca la existencia
+                LaunchedEffect(codigo) { cargarProductos() }
+
                 ScreenDetalle(
                     producto = listaProductos.find { it.codigo == codigo },
                     carrito = carrito,
@@ -513,48 +747,24 @@ fun configNavegacion() {
                     productos = listaProductos,
                     items = itemsCompra,
                     onComprar = { metodo ->
-                        val error = realizarCompra(db, itemsCompra, usuarioActual, metodo)
-                        if (error == null && compraDirecta == null) {
-                            carrito.clear()
+                        val pedido = VentaRequest(
+                            items = itemsCompra.map { ItemVenta(it.codigo, it.cantidad) },
+                            metodoPago = metodo
+                        )
+                        when (val r = llamar { ApiCliente.api.comprar(pedido) }) {
+                            is Resultado.Exito -> {
+                                if (compraDirecta == null) carrito.clear()
+                                cargarProductos()   // la existencia bajo
+                                null
+                            }
+                            is Resultado.Error -> r.mensaje
                         }
-                        error
                     },
                     onTerminar = {
                         compraDirecta = null
                         navControlador.popBackStack("Bienvenido/{usuario}", false)
                     },
                     onVolver = { navControlador.popBackStack() }
-                )
-            }
-
-            //---------- REALIZAR VENTA ----------
-            composable("RealizarVenta") {
-
-                ScreenRealizarVenta(
-                    productos = listaProductos,
-                    usuario = usuarioActual,
-
-                    onRealizarVenta = { items, metodo ->
-                        realizarCompra(
-                            db,
-                            items,
-                            usuarioActual,
-                            metodo
-                        )
-                    },
-
-                    onTerminar = {
-                        navControlador.navigate("Bienvenido/$usuarioActual") {
-                            popUpTo("Bienvenido/{usuario}") {
-                                inclusive = false
-                            }
-                            launchSingleTop = true
-                        }
-                    },
-
-                    onVolver = {
-                        navControlador.popBackStack()
-                    }
                 )
             }
         }

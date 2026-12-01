@@ -190,7 +190,7 @@ fun ScreenFormUsuario(
                         nombreCambio &&
                                 usuarios.any { it.nombre.equals(nombre.trim(), ignoreCase = true) } ->
                             "Ya existe un usuario con ese nombre"
-                        contrasena.isBlank() ->
+                        !esEdicion && contrasena.isBlank() ->
                             "Escribe la contraseña"
                         else -> {
                             onGuardar(Usuario(nombre.trim(), contrasena, rol))
